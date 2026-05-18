@@ -257,7 +257,7 @@ class _FarmerMarketTabState extends State<FarmerMarketTab> {
                 builder: (_) => const ActionFormScreen(
                   title: 'Buat Listing Baru',
                   description:
-                      'Masukkan data residu pertanian untuk dipublikasikan ke mitra pengolah.',
+                  'Masukkan data residu pertanian untuk dipublikasikan ke mitra pengolah.',
                   submitLabel: 'Simpan Listing',
                   successMessage: 'Listing baru berhasil disimpan.',
                   fields: [
@@ -322,12 +322,22 @@ class _FarmerMarketTabState extends State<FarmerMarketTab> {
     if (_activeToggle == 0) {
       return ValueListenableBuilder<List<FarmerListing>>(
         valueListenable: _crud.farmerListings,
-        builder: (context, listings, _) {
+        builder: (context, allListings, _) {
+          // --- PERUBAHAN: Filter Listing khusus milik Petani saat ini ---
+          final currentUser = SessionService.instance.user;
+          final myWaNumber = currentUser?.waNumber ?? '-';
+          final myName = currentUser?.fullName ?? 'Pengguna';
+
+          final myListings = allListings.where((item) =>
+          item.waNumber == myWaNumber || item.seller == myName
+          ).toList();
+          // -------------------------------------------------------------
+
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'Listing Residu (${listings.length})',
+                'Listing Residu Saya (${myListings.length})',
                 style: GoogleFonts.inter(
                   fontSize: 18,
                   fontWeight: FontWeight.w700,
@@ -335,7 +345,7 @@ class _FarmerMarketTabState extends State<FarmerMarketTab> {
                 ),
               ),
               const SizedBox(height: 14),
-              if (listings.isEmpty)
+              if (myListings.isEmpty)
                 Container(
                   width: double.infinity,
                   padding: const EdgeInsets.all(16),
@@ -345,28 +355,28 @@ class _FarmerMarketTabState extends State<FarmerMarketTab> {
                     border: Border.all(color: AppColors.border),
                   ),
                   child: Text(
-                    'Belum ada listing. Tambahkan listing baru.',
+                    'Anda belum memiliki listing. Tambahkan listing baru.',
                     style: GoogleFonts.inter(
                       fontSize: 13,
                       color: AppColors.textSecondary,
                     ),
                   ),
                 ),
-              for (int i = 0; i < listings.length; i++) ...[
+              for (int i = 0; i < myListings.length; i++) ...[
                 _MarketListingCard(
-                  title: listings[i].title,
-                  seller: listings[i].seller,
-                  weight: '${listings[i].weightKg} kg',
-                  distance: listings[i].distanceKm <= 0
-                      ? listings[i].location
-                      : '${listings[i].distanceKm.toStringAsFixed(1)} km',
-                  hargaPerKg: _formatIntCurrency(listings[i].pricePerKg),
-                  status: listings[i].status,
-                  waNumber: listings[i].waNumber,
-                  onEdit: () => _editListing(context, listings[i]),
-                  onDelete: () => _deleteListing(context, listings[i]),
+                  title: myListings[i].title,
+                  seller: myListings[i].seller,
+                  weight: '${myListings[i].weightKg} kg',
+                  distance: myListings[i].distanceKm <= 0
+                      ? myListings[i].location
+                      : '${myListings[i].distanceKm.toStringAsFixed(1)} km',
+                  hargaPerKg: _formatIntCurrency(myListings[i].pricePerKg),
+                  status: myListings[i].status,
+                  waNumber: myListings[i].waNumber,
+                  onEdit: () => _editListing(context, myListings[i]),
+                  onDelete: () => _deleteListing(context, myListings[i]),
                 ),
-                if (i != listings.length - 1) const SizedBox(height: 12),
+                if (i != myListings.length - 1) const SizedBox(height: 12),
               ],
             ],
           );
@@ -446,9 +456,9 @@ class _FarmerMarketTabState extends State<FarmerMarketTab> {
   }
 
   Future<void> _deleteListing(
-    BuildContext context,
-    FarmerListing listing,
-  ) async {
+      BuildContext context,
+      FarmerListing listing,
+      ) async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) {
@@ -666,39 +676,7 @@ class _MarketListingCard extends StatelessWidget {
                       onPressed: onDelete,
                       icon: const Icon(Icons.delete_outline, color: Colors.red),
                     ),
-                  ElevatedButton(
-                    onPressed: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => ContactScreen(
-                            recipientName: seller,
-                            role: 'Petani',
-                            waNumber: waNumber,
-                          ),
-                        ),
-                      );
-                    },
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.primaryGreen,
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 18,
-                        vertical: 10,
-                      ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      elevation: 0,
-                    ),
-                    child: Text(
-                      'Hubungi',
-                      style: GoogleFonts.inter(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
+                  // Petani tidak menghubungi diri sendiri pada listingnya sendiri
                 ],
               ),
             ],

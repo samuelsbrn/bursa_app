@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:bursa_app/backend/services/app_crud_service.dart';
 import 'package:bursa_app/backend/services/realtime_data_service.dart';
 import 'package:bursa_app/frontend/theme/app_colors.dart';
 import 'package:bursa_app/frontend/screens/common/contact_screen.dart';
-import 'package:bursa_app/frontend/screens/mitra/mitra_production_screen.dart';
+import 'package:bursa_app/frontend/screens/common/action_form_screen.dart';
+import 'package:bursa_app/frontend/screens/common/checkout_screen.dart';
 import 'package:bursa_app/frontend/screens/mitra/mitra_supply_map_screen.dart';
 
 class MitraMarketTab extends StatefulWidget {
@@ -16,6 +18,7 @@ class MitraMarketTab extends StatefulWidget {
 class _MitraMarketTabState extends State<MitraMarketTab> {
   int _activeToggle = 0; // 0 = Jual ke Industri, 1 = Cari Bahan Baku
   final RealtimeDataService _realtime = RealtimeDataService.instance;
+  final AppCrudService _crud = AppCrudService.instance;
 
   @override
   Widget build(BuildContext context) {
@@ -143,17 +146,6 @@ class _MitraMarketTabState extends State<MitraMarketTab> {
               ),
             ),
           ),
-          Container(width: 1, height: 24, color: AppColors.divider),
-          const SizedBox(width: 10),
-          Container(
-            width: 34,
-            height: 34,
-            decoration: BoxDecoration(
-              color: AppColors.mitraPrimaryBlue,
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: const Icon(Icons.tune, color: Colors.white, size: 18),
-          ),
         ],
       ),
     );
@@ -265,19 +257,51 @@ class _MitraMarketTabState extends State<MitraMarketTab> {
 
   Widget _buildTawarkanBtn() {
     final isSellMode = _activeToggle == 0;
-    final label = isSellMode ? '+ Tawarkan Produk' : '+ Cari Pasokan Terdekat';
+    final label = isSellMode ? '+ Tambah Produk Biomass' : '+ Cari Pasokan Terdekat';
     return SizedBox(
       width: double.infinity,
       child: ElevatedButton(
-        onPressed: () {
-          Navigator.push(
-            context,
-            MaterialPageRoute(
-              builder: (_) => isSellMode
-                  ? const MitraProductionScreen()
-                  : const MitraSupplyMapScreen(),
-            ),
-          );
+        onPressed: () async {
+          if (isSellMode) {
+            // === ALUR INTEGRASI: SIMPAN DATA BIOCHAR KE INDUSTRI MARKETPLACE ===
+            final values = await Navigator.push<Map<String, String>>(
+              context,
+              MaterialPageRoute(
+                builder: (_) => const ActionFormScreen(
+                  title: 'Tambah Produk Biomass',
+                  description: 'Masukkan data hasil olahan biomass untuk dijual ke Industri.',
+                  submitLabel: 'Simpan Produk',
+                  successMessage: 'Produk siap dibeli oleh Industri.',
+                  fields: ['Nama Produk (Cth: Biochar)', 'Bahan Baku Asal', 'Stok (kg)', 'Harga per kg (Rp)'],
+                ),
+              ),
+            );
+
+            if (values != null) {
+              await _crud.createMitraInventory(
+                MitraInventoryItem(
+                  id: _crud.nextId('inventory'),
+                  title: (values['Nama Produk (Cth: Biochar)'] ?? 'Produk Biomass').trim(),
+                  sourceMaterial: (values['Bahan Baku Asal'] ?? 'Residu').trim(),
+                  stockKg: int.tryParse(values['Stok (kg)']?.replaceAll(RegExp(r'[^0-9]'), '') ?? '0') ?? 0,
+                  quality: 'Premium',
+                  pricePerKg: int.tryParse(values['Harga per kg (Rp)']?.replaceAll(RegExp(r'[^0-9]'), '') ?? '0') ?? 0,
+                  status: 'Siap Jual',
+                  createdAt: DateTime.now(),
+                ),
+              );
+              if (context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('Produk berhasil dipublikasikan di pasar Industri!')),
+                );
+              }
+            }
+          } else {
+            Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const MitraSupplyMapScreen()),
+            );
+          }
         },
         style: ElevatedButton.styleFrom(
           backgroundColor: AppColors.mitraPrimaryBlue,
@@ -331,36 +355,28 @@ class _MitraMarketTabState extends State<MitraMarketTab> {
       );
     }
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: const [
-        Text(
-          'Pasokan Bahan Baku (3)',
-          style: TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.w700,
-            color: AppColors.textPrimary,
-          ),
-        ),
-        SizedBox(height: 14),
-        _RawMaterialCard(
-          product: 'Sekam Padi',
-          farmer: 'Pak Budi Santoso',
-          volume: '900 kg tersedia',
-          distance: 'Karawang • 3.2 km',
-          pricePerKg: 'Rp 1.650/kg',
-          waNumber: '+62 812-3344-5566',
-        ),
-        SizedBox(height: 12),
-        _RawMaterialCard(
-          product: 'Tongkol Jagung',
-          farmer: 'Bu Siti Aminah',
-          volume: '700 kg tersedia',
-          distance: 'Subang • 8.5 km',
-          pricePerKg: 'Rp 1.550/kg',
-          waNumber: '+62 813-4455-6677',
-        ),
-      ],
+    return ValueListenableBuilder<List<FarmerListing>>(
+      valueListenable: _crud.farmerListings,
+      builder: (context, listings, _) {
+        if (listings.isEmpty) {
+          return Container(
+            width: double.infinity, padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12), border: Border.all(color: AppColors.border)),
+            child: Text('Belum ada pasokan bahan baku dari petani saat ini.', style: GoogleFonts.inter(fontSize: 13, color: AppColors.textSecondary)),
+          );
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Pasokan Bahan Baku (${listings.length})', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: AppColors.textPrimary)),
+            const SizedBox(height: 14),
+            for (int i = 0; i < listings.length; i++) ...[
+              _RawMaterialCard(listing: listings[i]),
+              if (i != listings.length - 1) const SizedBox(height: 12),
+            ],
+          ],
+        );
+      },
     );
   }
 }
@@ -537,104 +553,76 @@ class _IndustryRequestCard extends StatelessWidget {
 }
 
 class _RawMaterialCard extends StatelessWidget {
-  final String product;
-  final String farmer;
-  final String volume;
-  final String distance;
-  final String pricePerKg;
-  final String waNumber;
+  final FarmerListing listing;
 
-  const _RawMaterialCard({
-    required this.product,
-    required this.farmer,
-    required this.volume,
-    required this.distance,
-    required this.pricePerKg,
-    required this.waNumber,
-  });
+  const _RawMaterialCard({required this.listing});
+
+  String _formatCurrency(int amount) {
+    final digits = amount.toString();
+    final buffer = StringBuffer();
+    for (int i = 0; i < digits.length; i++) {
+      final indexFromEnd = digits.length - i;
+      buffer.write(digits[i]);
+      if (indexFromEnd > 1 && indexFromEnd % 3 == 1) buffer.write('.');
+    }
+    return 'Rp $buffer';
+  }
 
   @override
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: AppColors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.border),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.03),
-            blurRadius: 10,
-            offset: const Offset(0, 2),
-          ),
-        ],
+        color: AppColors.white, borderRadius: BorderRadius.circular(16), border: Border.all(color: AppColors.border),
+        boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.03), blurRadius: 10, offset: const Offset(0, 2))],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            product,
-            style: GoogleFonts.inter(
-              fontSize: 16,
-              fontWeight: FontWeight.w700,
-              color: AppColors.textPrimary,
-            ),
-          ),
+          Text(listing.title, style: GoogleFonts.inter(fontSize: 16, fontWeight: FontWeight.w700, color: AppColors.textPrimary)),
           const SizedBox(height: 4),
-          Text(
-            farmer,
-            style: GoogleFonts.inter(
-              fontSize: 13,
-              color: AppColors.textSecondary,
-            ),
-          ),
+          Text(listing.seller, style: GoogleFonts.inter(fontSize: 13, color: AppColors.textSecondary)),
           const SizedBox(height: 8),
-          Text(
-            '$volume • $distance',
-            style: GoogleFonts.inter(
-              fontSize: 12,
-              color: AppColors.textSecondary,
-            ),
-          ),
+          Text('${listing.weightKg} kg tersedia • ${listing.distanceKm <= 0 ? listing.location : "${listing.distanceKm.toStringAsFixed(1)} km"}', style: GoogleFonts.inter(fontSize: 12, color: AppColors.textSecondary)),
           const SizedBox(height: 2),
-          Text(
-            pricePerKg,
-            style: GoogleFonts.inter(
-              fontSize: 14,
-              fontWeight: FontWeight.w700,
-              color: AppColors.mitraPrimaryBlue,
-            ),
-          ),
+          Text('${_formatCurrency(listing.pricePerKg)}/kg', style: GoogleFonts.inter(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.mitraPrimaryBlue)),
           const SizedBox(height: 12),
-          SizedBox(
-            width: double.infinity,
-            child: ElevatedButton(
-              onPressed: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => ContactScreen(
-                      recipientName: farmer,
-                      role: 'Petani',
-                      waNumber: waNumber,
-                    ),
+          Row(
+            children: [
+              Expanded(
+                child: ElevatedButton(
+                  onPressed: () {
+                    Navigator.push(context, MaterialPageRoute(builder: (_) => ContactScreen(recipientName: listing.seller, role: 'Petani', waNumber: listing.waNumber)));
+                  },
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.white, foregroundColor: AppColors.mitraPrimaryBlue,
+                    side: const BorderSide(color: AppColors.mitraPrimaryBlue), elevation: 0,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                   ),
-                );
-              },
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.mitraPrimaryBlue,
-                foregroundColor: Colors.white,
-                elevation: 0,
-                padding: const EdgeInsets.symmetric(vertical: 12),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
+                  child: Text('Hubungi', style: GoogleFonts.inter(fontWeight: FontWeight.w600)),
                 ),
               ),
-              child: Text(
-                'Hubungi Petani',
-                style: GoogleFonts.inter(fontWeight: FontWeight.w600),
+              const SizedBox(width: 8),
+              Expanded(
+                child: ElevatedButton(
+                  onPressed: () {
+                    Navigator.push(context, MaterialPageRoute(builder: (_) => CheckoutScreen(
+                      itemId: listing.id,
+                      title: listing.title,
+                      seller: listing.seller,
+                      price: listing.pricePerKg,
+                      availableStock: listing.weightKg,
+                      productType: 'farmer',
+                    )));
+                  },
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.mitraPrimaryBlue, foregroundColor: Colors.white,
+                    elevation: 0, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  ),
+                  child: Text('Beli', style: GoogleFonts.inter(fontWeight: FontWeight.w600)),
+                ),
               ),
-            ),
+            ],
           ),
         ],
       ),

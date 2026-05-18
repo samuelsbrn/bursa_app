@@ -10,13 +10,19 @@ import 'package:bursa_app/frontend/screens/common/transaction_receipt.dart';
 class CheckoutScreen extends StatefulWidget {
   final String title;
   final String seller;
-  final String price;
+  final dynamic price; // Mendukung String maupun int
+  final String? itemId;
+  final int? availableStock;
+  final String? productType; // 'farmer' atau 'mitra'
 
   const CheckoutScreen({
     super.key,
     required this.title,
     required this.seller,
     required this.price,
+    this.itemId,
+    this.availableStock,
+    this.productType,
   });
 
   @override
@@ -24,17 +30,32 @@ class CheckoutScreen extends StatefulWidget {
 }
 
 class _CheckoutScreenState extends State<CheckoutScreen> {
-  static const int _quantity = 1;
+  int _quantity = 1;
   static const int _serviceFee = 2500;
   static const int _shippingFee = 15000;
 
   String _selectedPaymentMethod = 'Transfer Bank (VA)';
 
-  int get _unitPrice => TransactionReceipt.parseCurrencyToInt(widget.price);
+  int get _unitPrice {
+    if (widget.price is int) return widget.price as int;
+    if (widget.price is String) {
+      return TransactionReceipt.parseCurrencyToInt(widget.price as String);
+    }
+    return 0;
+  }
 
   int get _subtotal => _unitPrice * _quantity;
-
   int get _total => _subtotal + _serviceFee + _shippingFee;
+  int get _maxStock => widget.availableStock ?? 9999;
+
+  @override
+  void initState() {
+    super.initState();
+    // Set kuantitas awal, misal default 50kg jika stok memungkinkan
+    if (widget.availableStock != null) {
+      _quantity = _maxStock >= 50 ? 50 : (_maxStock > 0 ? _maxStock : 1);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -97,17 +118,65 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
                             color: AppColors.textSecondary,
                           ),
                         ),
+                        if (widget.availableStock != null) ...[
+                          const SizedBox(height: 4),
+                          Text(
+                            'Sisa Stok: ${widget.availableStock} kg',
+                            style: GoogleFonts.inter(
+                              fontSize: 12,
+                              color: AppColors.primaryGreen,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
                       ],
                     ),
-                  ),
-                  Text(
-                    '$_quantity unit',
-                    style: GoogleFonts.inter(fontWeight: FontWeight.w600),
                   ),
                 ],
               ),
             ),
-            const SizedBox(height: 32),
+            const SizedBox(height: 24),
+
+            if (widget.availableStock != null) ...[
+              _buildSectionTitle('Kuantitas Pembelian (kg)'),
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: AppColors.border),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Slider(
+                        value: _quantity.toDouble(),
+                        min: 1,
+                        max: _maxStock.toDouble(),
+                        activeColor: AppColors.primaryGreen,
+                        onChanged: (val) {
+                          setState(() {
+                            _quantity = val.toInt();
+                          });
+                        },
+                      ),
+                    ),
+                    Container(
+                      width: 50,
+                      alignment: Alignment.centerRight,
+                      child: Text(
+                        '$_quantity',
+                        style: GoogleFonts.inter(
+                            fontSize: 16, fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 32),
+            ],
+
             _buildSectionTitle('Metode Pembayaran'),
             const SizedBox(height: 16),
             _paymentOption(
@@ -121,7 +190,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
             const SizedBox(height: 16),
             _priceRow('Harga Satuan', _formatCurrency(_unitPrice)),
             const SizedBox(height: 12),
-            _priceRow('Subtotal', _formatCurrency(_subtotal)),
+            _priceRow('Subtotal ($_quantity kg)', _formatCurrency(_subtotal)),
             const SizedBox(height: 12),
             _priceRow('Biaya Layanan', _formatCurrency(_serviceFee)),
             const SizedBox(height: 12),
@@ -267,9 +336,37 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       shippingFee: _shippingFee,
       createdAt: now,
     );
+
+    final service = AppCrudService.instance;
+
+    // === PENGURANGAN STOK SECARA OTOMATIS ===
+    if (widget.itemId != null) {
+      if (widget.productType == 'mitra') {
+        try {
+          final item = service.mitraInventory.value.firstWhere((e) => e.id == widget.itemId);
+          final newStock = item.stockKg - _quantity;
+          if (newStock <= 0) {
+            await service.deleteMitraInventory(item.id);
+          } else {
+            await service.updateMitraInventory(item.copyWith(stockKg: newStock));
+          }
+        } catch (_) {}
+      } else if (widget.productType == 'farmer') {
+        try {
+          final item = service.farmerListings.value.firstWhere((e) => e.id == widget.itemId);
+          final newStock = item.weightKg - _quantity;
+          if (newStock <= 0) {
+            await service.deleteFarmerListing(item.id);
+          } else {
+            await service.updateFarmerListing(item.copyWith(weightKg: newStock));
+          }
+        } catch (_) {}
+      }
+    }
+
+    // === PENCATATAN ORDER (UNTUK INDUSTRI) ===
     final activeRole = SessionService.instance.user?.role;
-    if (activeRole == AppRole.industri) {
-      final service = AppCrudService.instance;
+    if (activeRole == AppRole.industri || activeRole == AppRole.mitra) {
       final order = IndustriOrder(
         id: service.nextId('order'),
         orderId: service.nextOrderDisplayId(),
@@ -280,9 +377,9 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
         unitPrice: _unitPrice,
         serviceFee: _serviceFee,
         shippingFee: _shippingFee,
-        co2Ton: (_quantity * 1.2),
+        co2Ton: (_quantity * 0.0015),
         orderedAt: now,
-        estimatedArrival: now.add(const Duration(days: 5)),
+        estimatedArrival: now.add(const Duration(days: 3)),
         trackingNo: service.nextTrackingNo(),
         paymentMethod: _selectedPaymentMethod,
         status: IndustriOrderStatus.active,

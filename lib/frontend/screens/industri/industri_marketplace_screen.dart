@@ -400,7 +400,7 @@ class _ProdukMarketCard extends StatelessWidget {
                           co2: '${(item.stockKg / 700).toStringAsFixed(1)}t',
                           location: 'Gudang Mitra',
                           description:
-                              'Produk hasil olahan mitra dengan kualitas ${item.quality}.',
+                          'Produk hasil olahan mitra dengan kualitas ${item.quality}.',
                         ),
                       ),
                     );
@@ -420,13 +420,17 @@ class _ProdukMarketCard extends StatelessWidget {
               Expanded(
                 child: ElevatedButton(
                   onPressed: () {
+                    // === TERHUBUNG KE CHECKOUT SCREEN (PENGURANGAN STOK MITRA) ===
                     Navigator.push(
                       context,
                       MaterialPageRoute(
                         builder: (_) => CheckoutScreen(
+                          itemId: item.id,
                           title: item.title,
                           seller: 'Mitra Pengolah',
-                          price: 'Rp ${formatNumber(item.pricePerKg)}',
+                          price: item.pricePerKg,
+                          availableStock: item.stockKg,
+                          productType: 'mitra',
                         ),
                       ),
                     );
